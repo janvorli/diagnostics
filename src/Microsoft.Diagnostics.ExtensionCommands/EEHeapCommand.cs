@@ -185,7 +185,7 @@ able to rule out or include them as a source of a memory leak.
             }
 
             // Only print the total bytes if we walked everything.
-            if (!ShowGC && !ShowLoader)
+            if (!ShowGC && !ShowLoader && clrRuntime.Heap.HasStandardLayout)
             {
                 WriteLine();
                 WriteLine($"{TotalString} bytes consumed by CLR: {FormatMemorySize(totalSize, "0")}");
@@ -538,6 +538,12 @@ able to rule out or include them as a source of a memory leak.
         {
             Console.WriteLine();
             ClrHeap heap = clrRuntime.Heap;
+            if (!heap.HasStandardLayout)
+            {
+                PrintRangeHeap(heap);
+                return 0;
+            }
+
             Console.WriteLine("DATAS = " + heap.DynamicAdaptationMode);
 
             Column sizeColumn = Text.GetAppropriateWidth(heap.Segments.Select(seg => FormatMemorySize(seg.CommittedMemory.Length)), max: 32);
@@ -558,7 +564,8 @@ able to rule out or include them as a source of a memory leak.
                     Console.WriteLine($" ({gc_heap.Address:x16})");
                 }
 
-                if (!gc_heap.HasRegions)
+                bool groupByGeneration = gc_heap.HasRegions;
+                if (!groupByGeneration)
                 {
                     for (int i = 0; i <= 2 && i < gc_heap.GenerationTable.Length; i++)
                     {
@@ -602,7 +609,7 @@ able to rule out or include them as a source of a memory leak.
                 Console.WriteLine("Small object heap");
                 WriteSegmentHeader(gcOutput);
 
-                bool[] needToPrintGen = new bool[] { gc_heap.HasRegions, gc_heap.HasRegions, gc_heap.HasRegions };
+                bool[] needToPrintGen = new bool[] { groupByGeneration, groupByGeneration, groupByGeneration };
                 IEnumerable<ClrSegment> ephemeralSegments = HeapWithFilters.EnumerateFilteredSegments(gc_heap).Where(seg => seg.Kind == GCSegmentKind.Ephemeral || (seg.Kind >= GCSegmentKind.Generation0 && seg.Kind <= GCSegmentKind.Generation2));
                 IEnumerable<ClrSegment> segments = ephemeralSegments.OrderBy(seg => seg.Kind).ThenBy(seg => seg.Start);
                 foreach (ClrSegment segment in segments)
@@ -631,28 +638,31 @@ able to rule out or include them as a source of a memory leak.
                 }
 
                 // print large object heap
-                if (gc_heap.HasRegions || gc_heap.GenerationTable.Length <= 3)
-                {
-                    Console.WriteLine("Large object heap");
-                }
-                else
-                {
-                    Console.WriteLine($"Large object heap starts at {gc_heap.GenerationTable[3].AllocationStart:x}");
-                }
-
                 segments = HeapWithFilters.EnumerateFilteredSegments(gc_heap).Where(seg => seg.Kind == GCSegmentKind.Large).OrderBy(seg => seg.Start);
-                WriteSegmentHeader(gcOutput);
-
-                foreach (ClrSegment segment in segments)
+                if (heap.HasStandardLayout || segments.Any())
                 {
-                    WriteSegment(gcOutput, segment);
+                    if (groupByGeneration || gc_heap.GenerationTable.Length <= 3)
+                    {
+                        Console.WriteLine("Large object heap");
+                    }
+                    else
+                    {
+                        Console.WriteLine($"Large object heap starts at {gc_heap.GenerationTable[3].AllocationStart:x}");
+                    }
+
+                    WriteSegmentHeader(gcOutput);
+
+                    foreach (ClrSegment segment in segments)
+                    {
+                        WriteSegment(gcOutput, segment);
+                    }
                 }
 
                 // print pinned object heap
                 segments = HeapWithFilters.EnumerateFilteredSegments(gc_heap).Where(seg => seg.Kind == GCSegmentKind.Pinned).OrderBy(seg => seg.Start);
                 if (segments.Any())
                 {
-                    if (gc_heap.HasRegions || gc_heap.GenerationTable.Length <= 3)
+                    if (groupByGeneration || gc_heap.GenerationTable.Length <= 3)
                     {
                         Console.WriteLine("Pinned object heap");
                     }
@@ -691,6 +701,29 @@ able to rule out or include them as a source of a memory leak.
             Console.WriteLine($"{prefix}GC Committed Heap Size:    Size: {FormatMemorySize(totalCommitted)} bytes.");
 
             return totalCommitted;
+        }
+
+        private void PrintRangeHeap(ClrHeap heap)
+        {
+            Console.WriteLine($"GC: {heap.GCName}");
+            Console.WriteLine("Committed and reserved heap sizes are not available.");
+            if (heap.IsHeapWalkPartial)
+            {
+                Console.WriteLine("Warning: The GC heap snapshot is partial.");
+            }
+
+            Table table = new(Console, DumpHeap, Text.WithWidth(14), Pointer, Pointer, Text.WithWidth(22));
+            table.WriteHeader("range", "kind", "begin", "end", "coverage bytes");
+
+            ulong coverage = 0;
+            foreach (ClrSegment segment in HeapWithFilters.EnumerateFilteredSegments())
+            {
+                Console.CancellationToken.ThrowIfCancellationRequested();
+                coverage += segment.ObjectRange.Length;
+                table.WriteRow(segment, segment.Kind, segment.Start, segment.End, FormatMemorySize(segment.ObjectRange.Length));
+            }
+
+            Console.WriteLine($"Total address coverage: {FormatMemorySize(coverage, "0")} bytes.");
         }
 
         private static void WriteSegmentHeader(Table gcOutput)

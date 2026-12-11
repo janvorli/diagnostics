@@ -234,23 +234,7 @@ The -all option forces all roots to be displayed instead of just the unique root
         private int PrintNonStackRoots(GCRoot gcroot, int limit)
         {
             int count = 0;
-            foreach (ClrRoot root in RootCache.GetHandleRoots())
-            {
-                if (count >= limit)
-                {
-                    break;
-                }
-
-                Console.CancellationToken.ThrowIfCancellationRequested();
-                GCRoot.ChainLink item = gcroot.FindPathFrom(root.Object);
-                if (item is not null)
-                {
-                    PrintPath(root, item);
-                    count++;
-                }
-            }
-
-            foreach (ClrRoot root in RootCache.GetFinalizerQueueRoots())
+            foreach (ClrRoot root in RootCache.EnumerateNonStackRoots())
             {
                 if (count >= limit)
                 {

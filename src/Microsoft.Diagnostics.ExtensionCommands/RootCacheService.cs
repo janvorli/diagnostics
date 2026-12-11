@@ -51,6 +51,22 @@ namespace Microsoft.Diagnostics.ExtensionCommands
 
         public IEnumerable<ClrRoot> EnumerateRoots(bool includeFinalizer = true)
         {
+            foreach (ClrRoot root in EnumerateNonStackRoots(includeFinalizer))
+            {
+                yield return root;
+            }
+
+            // Root enumeration has already printed the warning, so skip the separate stack warning.
+            _printedStackWarning = true;
+            foreach (ClrRoot root in GetStackRoots())
+            {
+                Console.CancellationToken.ThrowIfCancellationRequested();
+                yield return root;
+            }
+        }
+
+        internal IEnumerable<ClrRoot> EnumerateNonStackRoots(bool includeFinalizer = true)
+        {
             PrintWarning();
 
             foreach (ClrRoot root in GetHandleRoots())
@@ -68,14 +84,13 @@ namespace Microsoft.Diagnostics.ExtensionCommands
                 }
             }
 
-            // If we made it here without the user breaking out of the enumeration
-            // then we've already printed a warning on this command run, we don't
-            // need to also print the stack warning.
-            _printedStackWarning = true;
-            foreach (ClrRoot root in GetStackRoots())
+            if (!Runtime.Heap.HasStandardLayout)
             {
-                Console.CancellationToken.ThrowIfCancellationRequested();
-                yield return root;
+                foreach (ClrRoot root in Runtime.Heap.EnumerateFrozenRoots())
+                {
+                    Console.CancellationToken.ThrowIfCancellationRequested();
+                    yield return root;
+                }
             }
         }
 

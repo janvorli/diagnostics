@@ -57,6 +57,8 @@ public static class CoreCLRContracts
         registry.Register<IReJIT>("c1", static t => new ReJIT_1(t));
 
         registry.Register<IGC>("c1", static t => new GC_1(t));
+        registry.Register<IGC>("satori1", static t => new GC_Satori_1(t));
+        registry.Register<IGC>("lxr1", static t => new GC_Lxr_1(t));
 
         registry.Register<IGCInfo>("c1", static t =>
         {
@@ -144,7 +146,7 @@ public static class CoreCLRContracts
         // inspect .NET 11 targets, which do not advertise the contract.
         if (GetRuntimeMajorVersion(target) >= 12)
         {
-            Validate<IExternalMemoryHandles>(registry);
+            ValidateIfAdvertised<IExternalMemoryHandles>(registry);
         }
 
         // Transitive contract accesses from the implementations above.
@@ -186,6 +188,22 @@ public static class CoreCLRContracts
             // TryValidate reports the failure through a contract availability exception that already
             // carries the appropriate cDAC HRESULT, so rethrow it directly. The null-coalescing arm
             // only guards a registry that violates the TryValidate contract (false without a failure).
+            throw failure ?? new ContractNotAvailableException(
+                TContract.Name,
+                contractVersion: null,
+                message: $"Contract '{TContract.Name}' validation failed but no reason was reported.");
+        }
+
+        // For contracts whose consumers already use TryGetContract: an advertised contract must still be
+        // serviceable, but its absence (e.g. a .NET 12 pre-release runtime such as a runtimelab branch
+        // that predates the contract) only disables the feature that reads it.
+        static void ValidateIfAdvertised<TContract>(ContractRegistry registry) where TContract : IContract
+        {
+            if (registry.TryValidate<TContract>(out System.Exception? failure) || failure is ContractMissingException)
+            {
+                return;
+            }
+
             throw failure ?? new ContractNotAvailableException(
                 TContract.Name,
                 contractVersion: null,

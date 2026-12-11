@@ -67,6 +67,11 @@ namespace Microsoft.Diagnostics.ExtensionCommands
                 throw new DiagnosticsException("The GC heap is not in a valid state for traversal.  (Use -ignoreGCState to override.)");
             }
 
+            if (!Runtime.Heap.HasStandardLayout && Runtime.Heap.IsHeapWalkPartial)
+            {
+                Console.WriteLine("Warning: Only the readable portions of the partial GC heap snapshot will be verified.");
+            }
+
             Action<long, long> progressCallback = null;
             if (!NoProgress)
             {

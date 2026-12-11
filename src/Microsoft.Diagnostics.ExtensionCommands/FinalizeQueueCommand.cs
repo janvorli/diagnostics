@@ -45,6 +45,8 @@ namespace Microsoft.Diagnostics.ExtensionCommands
 
         public override void Invoke()
         {
+            bool hasStandardLayout = Runtime.Heap.HasStandardLayout;
+
             ulong mt = 0;
             if (!string.IsNullOrWhiteSpace(MethodTable))
             {
@@ -54,6 +56,11 @@ namespace Microsoft.Diagnostics.ExtensionCommands
             if (Short && Stat)
             {
                 throw new ArgumentException("Cannot specify both -short and -stat.");
+            }
+
+            if (!hasStandardLayout && Short && Runtime.Heap.IsFinalizationQueueComplete != true)
+            {
+                Console.WriteLine("Warning: The finalization snapshot may be incomplete.");
             }
 
             // If we are going to search for only live objects, be sure to print a warning first
@@ -71,7 +78,14 @@ namespace Microsoft.Diagnostics.ExtensionCommands
                 Console.WriteLine("----------------------------------");
                 Console.WriteLine();
 
-                PrintGenerationalRanges();
+                if (hasStandardLayout)
+                {
+                    PrintGenerationalRanges();
+                }
+                else
+                {
+                    PrintNonStandardFinalizerSummary();
+                }
 
                 if (AllReady)
                 {
@@ -278,6 +292,43 @@ The arguments in detail:
 
                 Console.WriteLine("------------------------------");
             }
+        }
+
+        private void PrintNonStandardFinalizerSummary()
+        {
+            int registered = 0, ready = 0, registeredCritical = 0, readyCritical = 0;
+            bool partial = Runtime.Heap.IsFinalizationQueueComplete != true;
+            foreach (ClrFinalizationEntry entry in Runtime.Heap.EnumerateFinalizationEntries())
+            {
+                Console.CancellationToken.ThrowIfCancellationRequested();
+                partial |= entry.IsPartial;
+
+                if (entry.IsReady)
+                {
+                    ready++;
+                    if (entry.IsCritical)
+                    {
+                        readyCritical++;
+                    }
+                }
+                else
+                {
+                    registered++;
+                    if (entry.IsCritical)
+                    {
+                        registeredCritical++;
+                    }
+                }
+            }
+
+            if (partial)
+            {
+                Console.WriteLine("Warning: The finalization snapshot may be incomplete.");
+            }
+
+            Console.WriteLine($"Registered for finalization: {registered:n0} objects ({registeredCritical:n0} critical)");
+            Console.WriteLine($"Ready for finalization: {ready:n0} objects ({readyCritical:n0} critical)");
+            Console.WriteLine("------------------------------");
         }
 
         private void WriteGeneration(ClrSubHeap heap, int gen)

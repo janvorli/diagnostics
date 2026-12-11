@@ -8087,8 +8087,17 @@ DECLARE_API(EEVersion)
     // Only print if DAC was loaded/initialized
     if (g_sos != nullptr)
     {
+        // Only GCs without the CoreCLR GC data structures implement ISOSGCHeapWalk.
+        ReleaseHolder<ISOSGCHeapWalk> gcHeapWalk;
+        WCHAR gcName[64];
+        unsigned int gcNameNeeded = 0;
+        bool isOtherGC = SUCCEEDED(g_sos->QueryInterface(__uuidof(ISOSGCHeapWalk), &gcHeapWalk)) &&
+                         SUCCEEDED(gcHeapWalk->GetGCName(ARRAY_SIZE(gcName), gcName, &gcNameNeeded));
+
         if (!InitializeHeapData())
             ExtOut("GC Heap not initialized, so GC mode is not determined yet.\n");
+        else if (isOtherGC)
+            ExtOut("%S GC\n", gcName);
         else if (IsServerBuild())
         {
             ExtOut("Server mode with %d gc heaps\n", GetGcHeapCount());

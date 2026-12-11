@@ -149,7 +149,7 @@ namespace Microsoft.Diagnostics.ExtensionCommands
                 MemoryRange = new(start, end);
             }
 
-            if (ThrowIfNoMatchingGCRegions && !_heap.Segments.Any(seg => seg.CommittedMemory.Overlaps(MemoryRange.Value)))
+            if (ThrowIfNoMatchingGCRegions && !_heap.Segments.Any(seg => GetSearchRange(seg).Overlaps(MemoryRange.Value)))
             {
                 throw new ArgumentException($"No segments or objects in range {MemoryRange.Value}");
             }
@@ -165,12 +165,12 @@ namespace Microsoft.Diagnostics.ExtensionCommands
 
             if (Segment is ulong segment)
             {
-                subheaps = subheaps.Where(heap => heap.Segments.Any(seg => seg.Address == segment || seg.CommittedMemory.Contains(segment)));
+                subheaps = subheaps.Where(heap => heap.Segments.Any(seg => seg.Address == segment || GetSearchRange(seg).Contains(segment)));
             }
 
             if (MemoryRange is MemoryRange range)
             {
-                subheaps = subheaps.Where(heap => heap.Segments.Any(seg => seg.CommittedMemory.Overlaps(range)));
+                subheaps = subheaps.Where(heap => heap.Segments.Any(seg => GetSearchRange(seg).Overlaps(range)));
             }
 
             if (SortSubHeaps is not null)
@@ -193,12 +193,12 @@ namespace Microsoft.Diagnostics.ExtensionCommands
 
             if (Segment is ulong segment)
             {
-                segments = segments.Where(seg => seg.Address ==  segment || seg.CommittedMemory.Contains(segment));
+                segments = segments.Where(seg => seg.Address == segment || GetSearchRange(seg).Contains(segment));
             }
 
             if (MemoryRange is MemoryRange range)
             {
-                segments = segments.Where(seg => seg.CommittedMemory.Overlaps(range));
+                segments = segments.Where(seg => GetSearchRange(seg).Overlaps(range));
             }
 
             if (SortSegments is not null)
@@ -218,11 +218,10 @@ namespace Microsoft.Diagnostics.ExtensionCommands
             {
                 // Materialize segments to compute totalBytes before enumeration begins.
                 List<ClrSegment> segmentList = segments.ToList();
-                totalBytes = segmentList.Sum(s => (long)s.CommittedMemory.Length);
+                totalBytes = segmentList.Sum(segment => (long)GetSearchRange(segment).Length);
                 segments = segmentList;
             }
 
-            // Tracks the sum of CommittedMemory.Length for all completed segments.
             long pastSegmentBytes = 0;
 
             foreach (ClrSegment segment in segments)
@@ -278,10 +277,13 @@ namespace Microsoft.Diagnostics.ExtensionCommands
                 }
 
                 // Advance the past-segment accumulator and report at the end of each segment.
-                pastSegmentBytes += (long)segment.CommittedMemory.Length;
+                pastSegmentBytes += (long)GetSearchRange(segment).Length;
                 progressCallback?.Invoke(pastSegmentBytes, totalBytes);
             }
         }
+
+        private MemoryRange GetSearchRange(ClrSegment segment) =>
+            _heap.HasStandardLayout ? segment.CommittedMemory : segment.ObjectRange;
 
         /// <summary>Minimum byte advancement within a segment that triggers an in-segment progress callback.</summary>
         private const int ProgressStepBytes = 16 * 1024;

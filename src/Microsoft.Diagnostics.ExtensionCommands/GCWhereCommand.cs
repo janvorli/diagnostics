@@ -44,6 +44,18 @@ namespace Microsoft.Diagnostics.ExtensionCommands
             }
 
             Column objectRangeColumn = ColumnKind.Range.WithDml(Dml.DumpHeap).GetAppropriateWidth(segments.Select(r => r.ObjectRange));
+            if (!Runtime.Heap.HasStandardLayout)
+            {
+                Table coverage = new(Console, Pointer.WithDml(Dml.ListNearObj), DumpHeap, Text.WithWidth(16), objectRangeColumn);
+                coverage.SetAlignment(Align.Left);
+                coverage.WriteHeader("Address", "Range", "Kind", "Address coverage");
+                foreach (ClrSegment segment in segments)
+                {
+                    coverage.WriteRow(address, segment, segment.Kind, segment.ObjectRange);
+                }
+                return;
+            }
+
             Column committedColumn = ColumnKind.Range.GetAppropriateWidth(segments.Select(r => r.CommittedMemory));
             Column reservedColumn = ColumnKind.Range.GetAppropriateWidth(segments.Select(r => r.ReservedMemory));
             Table output = new(Console, Pointer, IntegerWithoutCommas.WithWidth(6).WithDml(Dml.DumpHeap), DumpHeap, Text.WithWidth(6), objectRangeColumn, committedColumn, reservedColumn);

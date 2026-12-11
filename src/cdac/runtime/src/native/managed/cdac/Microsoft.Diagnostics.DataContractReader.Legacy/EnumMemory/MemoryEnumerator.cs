@@ -250,6 +250,12 @@ internal sealed class MemoryEnumerator
     private void EnumerateGC()
     {
         IGC gc = _collectorTarget.Target.Contracts.GC;
+        if (gc.GetHeapModel() == GCHeapModel.Ranges)
+        {
+            EnumerateRangeGC(gc);
+            return;
+        }
+
         if (!gc.GetGCStructuresValid())
             return;
 
@@ -285,6 +291,23 @@ internal sealed class MemoryEnumerator
         AddGCMemoryRegions(gc.GetHandleTableMemoryRegions());
         AddGCMemoryRegions(gc.GetGCBookkeepingMemoryRegions());
         AddGCMemoryRegions(gc.GetGCFreeRegions());
+    }
+
+    private void EnumerateRangeGC(IGC gc)
+    {
+        // Target reads during enumeration capture the descriptor-backed lists, maps and allocation contexts.
+        TryEnumerate(() =>
+        {
+            foreach (TargetSpan span in gc.EnumerateHeapCaptureRegions())
+                _collectorTarget.Emitter.Add(span.Address.Value, span.Size);
+        });
+        TryEnumerate(() => gc.GetGCStructuresValid());
+        TryEnumerate(() => gc.GetGCBounds(out _, out _));
+        TryEnumerate(() => gc.GetMaxGeneration());
+        TryEnumerate(() => gc.GetGlobalAllocationContext(out _, out _));
+        TryEnumerate(() => AddGCMemoryRegions(gc.GetHandleTableMemoryRegions()));
+        TryEnumerate(() => gc.GetFinalizationSnapshot());
+        TryEnumerate(() => gc.TryGetOutOfMemoryInfo(out _));
     }
 
     private void AddGCMemoryRegions(IReadOnlyList<GCMemoryRegionData> regions)

@@ -25,6 +25,12 @@ namespace Microsoft.Diagnostics.ExtensionCommands
 
         public override void Invoke()
         {
+            if (!Runtime.Heap.HasStandardLayout)
+            {
+                Console.WriteLine($"Finding references between ephemeral and large objects is not supported for the {Runtime.Heap.GCName} GC.");
+                return;
+            }
+
             int segments = Runtime.Heap.Segments.Count(seg => seg.Kind is not (GCSegmentKind.Frozen or GCSegmentKind.Pinned));
             if (segments > 50)
             {

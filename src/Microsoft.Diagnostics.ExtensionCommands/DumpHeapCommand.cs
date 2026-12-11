@@ -322,6 +322,11 @@ information on diagnosing the cause.
                 throw new DiagnosticsException("The GC heap is not in a valid state for traversal.  (Use -ignoreGCState to override.)");
             }
 
+            if (!Runtime.Heap.HasStandardLayout && Runtime.Heap.IsHeapWalkPartial)
+            {
+                Console.WriteLine("Warning: The GC heap snapshot is partial; some objects may be missing.");
+            }
+
             if (Live && Dead)
             {
                 Live = false;

@@ -27,6 +27,12 @@ namespace Microsoft.Diagnostics.ExtensionCommands
 
         public override void Invoke()
         {
+            if (!Runtime.Heap.HasStandardLayout)
+            {
+                PrintRangeHeapStats();
+                return;
+            }
+
             HeapInfo[] heaps = Runtime.Heap.SubHeaps.Select(h => GetHeapInfo(h)).ToArray();
             bool printFrozen = heaps.Any(h => h.Frozen.Committed != 0);
 
@@ -101,6 +107,59 @@ namespace Microsoft.Diagnostics.ExtensionCommands
             total = GetTotal(heaps);
             WriteRow(output, total, (info) => info.Committed, printFrozen, printPercentage: false, footer: true);
             Console.WriteLine();
+        }
+
+        private void PrintRangeHeapStats()
+        {
+            Console.WriteLine($"GC: {Runtime.Heap.GCName}");
+            Console.WriteLine("Committed, reserved, and free heap sizes are not available.");
+            if (Runtime.Heap.IsHeapWalkPartial)
+            {
+                Console.WriteLine("Warning: The GC heap snapshot is partial; object totals may be incomplete.");
+            }
+
+            List<Column> columns = new() { Text.WithWidth(14), IntegerWithoutCommas, IntegerWithoutCommas };
+            if (IncludeUnreachable)
+            {
+                columns.Add(IntegerWithoutCommas);
+            }
+
+            Table table = new(Console, columns.ToArray());
+            table.WriteHeader(IncludeUnreachable
+                ? new[] { "Kind", "Coverage bytes", "Object bytes", "Unrooted object bytes" }
+                : new[] { "Kind", "Coverage bytes", "Object bytes" });
+
+            foreach (IGrouping<GCSegmentKind, ClrSegment> group in Runtime.Heap.Segments.GroupBy(segment => segment.Kind))
+            {
+                ulong coverage = 0, objects = 0, unrooted = 0;
+                foreach (ClrSegment segment in group)
+                {
+                    coverage += segment.ObjectRange.Length;
+                    foreach (ClrObject obj in segment.EnumerateObjects(carefully: true))
+                    {
+                        Console.CancellationToken.ThrowIfCancellationRequested();
+                        if (!obj.IsValid || obj.IsFree)
+                        {
+                            continue;
+                        }
+
+                        objects += obj.Size;
+                        if (IncludeUnreachable && !LiveObjects.IsLive(obj))
+                        {
+                            unrooted += obj.Size;
+                        }
+                    }
+                }
+
+                if (IncludeUnreachable)
+                {
+                    table.WriteRow(group.Key, coverage, objects, unrooted);
+                }
+                else
+                {
+                    table.WriteRow(group.Key, coverage, objects);
+                }
+            }
         }
 
         private static void WriteHeader(Table output, HeapInfo[] heaps, bool printFrozen)

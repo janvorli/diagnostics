@@ -35,6 +35,9 @@ public sealed class GCInteriorPointerResolver
     // on any GC heap segment (including if obj is itself null/invalid, or the heap data is corrupt).
     public TargetPointer Resolve(TargetPointer obj)
     {
+        if (_gc.GetHeapModel() == GCHeapModel.Ranges)
+            return _gc.TryFindContainingObject(obj, out GCHeapObject containingObject) ? containingObject.Address : TargetPointer.Null;
+
         TargetPointer outerObj = TargetPointer.Null;
         foreach ((GCHeapSegmentInfo seg, GCHeapData _) in _gc.EnumerateAllSegments())
         {

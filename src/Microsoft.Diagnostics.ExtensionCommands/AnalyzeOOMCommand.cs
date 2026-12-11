@@ -18,6 +18,27 @@ namespace Microsoft.Diagnostics.ExtensionCommands
 
         public override void Invoke()
         {
+            if (!Runtime.Heap.HasStandardLayout)
+            {
+                ClrGCOutOfMemoryInfo oom = Runtime.Heap.GCOutOfMemoryInfo;
+                if (oom is null)
+                {
+                    Console.WriteLine($"There was no recorded GC allocation failure for the {Runtime.Heap.GCName} GC.");
+                    return;
+                }
+
+                string allocationKind = oom.IsPinnedObject
+                    ? oom.IsLargeObject ? "pinned large object" : "pinned object"
+                    : oom.IsLargeObject ? "large object" : "small object";
+                Console.WriteLine($"Managed OOM occurred after GC #{oom.GCIndex:n0} (Requested to allocate {oom.RequestedSize:n0} bytes as a {allocationKind}).");
+                Console.WriteLine($"Reason: {oom.Reason}");
+                foreach (ClrGCOutOfMemoryDetail detail in oom.Details)
+                {
+                    Console.WriteLine($"  {detail.Name}: {detail.Value:n0}");
+                }
+                return;
+            }
+
             bool foundOne = false;
             foreach (ClrOutOfMemoryInfo oom in Runtime.Heap.SubHeaps.Select(h => h.OomInfo).Where(oom => oom != null))
             {
